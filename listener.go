@@ -222,7 +222,13 @@ func (l *bifrostListener) Accept() (net.Conn, error) {
 }
 
 func (w *ListenerWrapper) handleConnection(conn net.Conn) (net.Conn, bool) {
-	serverName, replayConn, err := netutil.PeekClientHelloServerName(conn)
+	proxyConn, proxyInfo, proxyErr := netutil.PeekProxyProtocolV2(conn)
+	if proxyErr != nil {
+		w.logger.Debug("bifrost proxy protocol v2 peek failed", zap.Error(proxyErr))
+		_ = conn.Close()
+		return nil, true
+	}
+	serverName, replayConn, err := netutil.PeekClientHelloServerName(proxyConn)
 	if replayConn == nil {
 		replayConn = conn
 	}
@@ -259,6 +265,16 @@ func (w *ListenerWrapper) handleConnection(conn net.Conn) (net.Conn, bool) {
 	}
 
 	go func() {
+		if resolution.InjectProxyProtocol {
+			source := replayConn.RemoteAddr()
+			destination := replayConn.LocalAddr()
+			if proxyInfo != nil {
+				source = proxyInfo.SourceAddr
+				destination = proxyInfo.DestAddr
+			}
+			prefix := netutil.BuildProxyProtocolV2(source, destination)
+			replayConn = netutil.Prepend(replayConn, prefix)
+		}
 		lifecycle := newPassthroughStreamLifecycle(ctx, w.observer, resolution)
 		if err := server.ProxyStreamWithObserver(ctx, resolution.EndpointKey, replayConn, lifecycle); err != nil {
 			reason := classifyPassthroughStreamReject(err)

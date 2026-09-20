@@ -43,8 +43,9 @@ type PassthroughResolver interface {
 
 // PassthroughResolution is a bounded passthrough route decision.
 type PassthroughResolution struct {
-	EndpointKey    string
-	ObservationKey string
+	EndpointKey         string
+	ObservationKey      string
+	InjectProxyProtocol bool
 }
 
 // PassthroughObservationResolver is an optional extension for resolvers that

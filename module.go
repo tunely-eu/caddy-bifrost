@@ -24,6 +24,7 @@ func init() {
 	caddy.RegisterModule(new(App))
 	caddy.RegisterModule(new(Transport))
 	caddy.RegisterModule(new(ListenerWrapper))
+	caddy.RegisterModule(new(ProxyProtocolListenerWrapper))
 	httpcaddyfile.RegisterGlobalOption("bifrost", parseApp)
 }
 

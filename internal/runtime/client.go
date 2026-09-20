@@ -98,6 +98,12 @@ func (c *Client) Stop() error {
 func (c *Client) handleStream(ctx context.Context, stream net.Conn) {
 	done := netutil.CloseOnContext(ctx, stream)
 	defer done()
+	replayStream, proxyInfo, proxyErr := netutil.PeekProxyProtocolV2(stream)
+	if proxyErr != nil {
+		c.logger.Debug("bifrost stream proxy protocol v2 peek failed", zap.Error(proxyErr))
+		_ = stream.Close()
+		return
+	}
 
 	target, err := netutil.DialAddress(ctx, c.cfg.Forward)
 	if err != nil {
@@ -105,5 +111,8 @@ func (c *Client) handleStream(ctx context.Context, stream net.Conn) {
 		_ = stream.Close()
 		return
 	}
-	bifrost.Copy(ctx, stream, target, bifrost.CopyOptions{})
+	if proxyInfo != nil {
+		target = netutil.PrependWrites(target, netutil.BuildProxyProtocolV2(proxyInfo.SourceAddr, target.LocalAddr()))
+	}
+	bifrost.Copy(ctx, replayStream, target, bifrost.CopyOptions{})
 }

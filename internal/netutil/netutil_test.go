@@ -1,7 +1,9 @@
 package netutil
 
 import (
+	"bytes"
 	"crypto/tls"
+	"io"
 	"net"
 	"testing"
 	"time"
@@ -56,5 +58,62 @@ func TestPeekClientHelloServerNamePreservesBytes(t *testing.T) {
 	case <-handshakeDone:
 	case <-time.After(2 * time.Second):
 		t.Fatal("client handshake did not unblock")
+	}
+}
+
+func TestPeekProxyProtocolV2PreservesOptionalPayload(t *testing.T) {
+	serverConn, clientConn := net.Pipe()
+	defer serverConn.Close()
+	defer clientConn.Close()
+
+	payload := []byte("hello")
+	go func() {
+		_, _ = clientConn.Write(payload)
+	}()
+
+	replay, info, err := PeekProxyProtocolV2(serverConn)
+	if err != nil {
+		t.Fatalf("PeekProxyProtocolV2: %v", err)
+	}
+	if info != nil {
+		t.Fatalf("expected no proxy info, got %+v", info)
+	}
+	got := make([]byte, len(payload))
+	_, err = io.ReadFull(replay, got)
+	if err != nil {
+		t.Fatalf("read replayed payload: %v", err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("replayed payload = %q, want %q", got, payload)
+	}
+}
+
+func TestPeekProxyProtocolV2ParsesSourceAndDestination(t *testing.T) {
+	serverConn, clientConn := net.Pipe()
+	defer serverConn.Close()
+	defer clientConn.Close()
+
+	source := &net.TCPAddr{IP: net.ParseIP("192.0.2.10"), Port: 1234}
+	destination := &net.TCPAddr{IP: net.ParseIP("198.51.100.20"), Port: 443}
+	header := BuildProxyProtocolV2(source, destination)
+	payload := []byte("tls")
+	go func() {
+		_, _ = clientConn.Write(append(header, payload...))
+	}()
+
+	replay, info, err := PeekProxyProtocolV2(serverConn)
+	if err != nil {
+		t.Fatalf("PeekProxyProtocolV2: %v", err)
+	}
+	if info == nil || info.SourceAddr.String() != source.String() || info.DestAddr.String() != destination.String() {
+		t.Fatalf("proxy info = %+v, want source=%s destination=%s", info, source, destination)
+	}
+	got := make([]byte, len(payload))
+	_, err = io.ReadFull(replay, got)
+	if err != nil {
+		t.Fatalf("read payload: %v", err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("payload = %q, want %q", got, payload)
 	}
 }
